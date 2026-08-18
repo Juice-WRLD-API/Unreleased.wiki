@@ -128,3 +128,17 @@ Base URL: `https://juicewrldapi.com/juicewrld`
 `image_url` is relative — prepend `https://juicewrldapi.com` before use.
 
 `version_title` / `versions` are omitted unless the request includes `?versions=true` — see the `/songs/` params in [[Songs & Search|Songs-and-Search]].
+
+### `synced_lyrics` — no separate param, no opt-in flag
+
+Unlike `version_title`/`versions` above, `synced_lyrics` is a plain field on the song object like `lyrics` — it comes back on every request that returns a song (list, detail, radio, live), with no query param needed to request it. It's `null` when the song has no synced lyrics.
+
+Format is **LRC** — one timestamp per line, `[mm:ss.xx]` (also accepts `[mm:ss:xx]`), text after the bracket:
+
+```
+[00:12.50]First line
+[00:15.80]Second line
+[00:19.10](ad-lib) Next line
+```
+
+A line can carry more than one timestamp (repeats the same text at each). Parenthesized runs like `(ad-lib)` are a convention this app renders dimmer, not part of the LRC spec itself.
