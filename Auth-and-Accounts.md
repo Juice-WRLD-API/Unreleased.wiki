@@ -4,16 +4,21 @@
 
 ## Roles
 
-| Role | role string | is_editor | is_administrator | is_contributor |
-| --- | --- | --- | --- | --- |
-| Standard | `applicant` | — | — | — |
-| Editor | `editor` | ✓ | — | — |
-| Contributor | `contributor` | — | — | ✓ |
-| Admin | `administrator` | ✓ | ✓ | — |
+| Role | role string | is_editor | is_administrator | is_contributor | is_manager |
+| --- | --- | --- | --- | --- | --- |
+| Standard | `applicant` | — | — | — | — |
+| Editor | `editor` | ✓ | — | — | — |
+| Contributor | `contributor` | — | — | ✓ | — |
+| Manager | `manager` | — | — | — | ✓ |
+| Admin | `administrator` | ✓ | ✓ | — | — |
 
 New Discord users start as `applicant`. Editors are promoted after application approval. Admins are assigned manually. Admins always have `is_editor: true`.
 
-`contributor` is a separate track from editor — it grants access to the comp-file proposal pipeline below (uploading/replacing/moving/deleting files in the compilation), not to song-data edit proposals. A user can hold either role independently of the other. `is_manager` is an optional flag layered on top of admin for reviewing comp-file proposals specifically — treat it as absent unless the account payload actually includes it.
+`contributor` is a separate track from editor — it grants access to the comp-file proposal pipeline below (uploading/replacing/moving/deleting files in the compilation), not to song-data edit proposals. `manager` is likewise independent — a flag (`manager_enabled` on `/admin/users/`, `is_manager` on the account payload) that grants the proposal/comp-proposal review queues without full admin access (no user management, no security settings). A user can hold any combination of editor/contributor/manager. All three are optional/undefined on older account payloads — read them defensively.
+
+`is_news` is a fourth, similarly independent flag — it grants News write access (create posts, edit/delete your own) without needing `is_editor`. Admins get News write access regardless of `is_news`. See the [[News]] page.
+
+On a deployment with multiple comp channels (see Comp Channels on the [[Files & Stream|Files-and-Stream]] page), these role booleans are the **global** grant. A user can additionally hold editor/contributor/manager **per comp channel** via `account.memberships` — an array of `{ channel_slug, channel_name, is_primary, is_editor, is_contributor, is_manager, auto_approve_proposals, auto_approve_comp_proposals }` rows, one per channel the user has any flag set on. Admins implicitly get every active channel with every flag on. Treat a missing global flag as "check memberships for this channel" rather than "denied." This is a completely separate system from News channels — different slugs, different roles, different storage.
 
 Attach token to every authenticated request:
 
@@ -80,6 +85,8 @@ Public-facing. No `role` string — booleans only. Use this for music player UI 
   "is_editor": false,
   "is_administrator": false,
   "is_contributor": false,
+  "is_manager": false,
+  "is_news": false,
   "otp_enabled": false,
   "user_preferences": [
     { "song": 94086, "name": "My title", "cover_url": "/assets/wod.jpg", "default_version": "v1", "playcount": 12 }
@@ -89,13 +96,17 @@ Public-facing. No `role` string — booleans only. Use this for music player UI 
   ],
   "listening_plays": [
     { "song": 94086, "played_at": "2026-08-03T20:14:00Z" }
+  ],
+  "news_subscriptions": ["announcements"],
+  "memberships": [
+    { "channel_slug": "alrdywrld", "channel_name": "alrdywrld", "is_primary": false, "is_editor": true, "is_contributor": true, "is_manager": false, "auto_approve_proposals": false, "auto_approve_comp_proposals": false }
   ]
 }
 ```
 
 Also mounted at `/juicewrld/accounts/account/me/` (same handler, different prefix).
 
-`listening_plays` and `is_manager` aren't guaranteed present on every account payload yet — read them defensively (optional/undefined, not required).
+`listening_plays`, `is_manager`, `is_news`, `news_subscriptions`, and `memberships` aren't guaranteed present on every account payload yet — read them defensively (optional/undefined, not required). `memberships` only lists channels the user has at least one flag set on; see Roles above for how per-channel access composes with the global booleans. `news_subscriptions` is capped at 50 entries (news-channel slugs the user follows).
 
 **PATCH** `/accounts/account/me/`
 
@@ -208,7 +219,9 @@ Capped at **10,000 events** — send the whole array, debounced the same way as 
 | Any logged-in user | /account/me/ (incl. PATCH), /application/, /library/* |
 | Editor or admin | /me/, /editor/proposals/, /editor/leaderboard/, /badges/, /reports/ (read + review) |
 | Contributor | /contributor/proposals/ (comp-file proposals — read/write your own) |
-| Admin only | /admin/users/, /admin/proposals/, /admin/applications/, /admin/comp-proposals/, /admin/comp-files/ |
+| Manager or admin | /admin/proposals/, /admin/comp-proposals/ (review queues only — not /admin/users/ or /admin/applications/) |
+| Admin only | /admin/users/, /admin/applications/, /admin/comp-files/, /admin/channels/ |
+| is_news or admin, gated on author for edit/delete | /news/ (is_news or admin can create; is_news holders can only edit/delete their own posts, admins any) |
 | Beta code (X-Beta-Code) | /beta/versions, /beta/download — independent of the token/role system |
 
 A 403 response means insufficient role — message text is typically `"Editor access required."` or `"Administrator access required."`.
@@ -223,6 +236,8 @@ A 403 response means insufficient role — message text is typically `"Editor ac
 | DELETE | /accounts/editor/proposals/{id}/ | Withdraw a proposal |
 
 `change_type` is `"create"`, `"update"`, or `"delete"` — `"update"` is by far the most common in practice.
+
+`GET` and `POST` both accept an optional `channel` param/field (slug) — omit for the primary channel's proposal queue. Channel access is governed by the per-channel `is_editor` membership flag (see Roles above), not just the global one.
 
 ```
 POST /accounts/editor/proposals/
@@ -257,6 +272,7 @@ Proposal object shape:
   "id": 167,
   "editor_username": "freakypallet",
   "editor_id": 12,
+  "channel_slug": "compilation",
   "song": 94086,
   "song_public_id": 163,
   "change_type": "update",
@@ -297,7 +313,8 @@ POST /accounts/application/
   "contact": "optional",
   "experience": "optional",
   "motivation": "required — why you want this access",
-  "areas": "optional"
+  "areas": "optional",
+  "channel": "optional — applying for a role scoped to one channel rather than globally"
 }
 ```
 
@@ -437,18 +454,19 @@ X-Beta-Code: YOUR_CODE
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | /accounts/admin/users/ | List all users. Filter: ?role=editor\|contributor\|administrator\|applicant |
+| GET | /accounts/admin/users/ | List all users. Filter: ?role=editor\|contributor\|manager\|administrator\|applicant |
 | GET | /accounts/admin/users/{user_id}/ | Single user detail — role, is_active, Discord info, proposal counts, badges |
-| PATCH | /accounts/admin/users/{user_id}/ | Update role, is_active, auto_approve_proposals, or contributor flags |
+| PATCH | /accounts/admin/users/{user_id}/ | Update role, is_active, auto_approve_proposals, or contributor/manager flags |
 
 ```
 PATCH /accounts/admin/users/{user_id}/
 
 {
-  "role": "contributor",            // "editor" | "contributor" | "applicant"
+  "role": "contributor",            // "editor" | "contributor" | "manager" | "applicant"
   "is_active": true,
   "auto_approve_proposals": false,
   "contributor_enabled": true,
+  "manager_enabled": false,
   "auto_approve_comp_proposals": false
 }
 ```
@@ -456,9 +474,78 @@ PATCH /accounts/admin/users/{user_id}/
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `contributor_enabled` | boolean | Whether this user has comp-file proposal access, independent of role string |
+| `manager_enabled` | boolean | Whether this user can review proposals/comp-proposals without full admin access, independent of role string |
 | `auto_approve_comp_proposals` | boolean | Skip manual review and apply this user's comp-file proposals automatically |
 | `comp_proposal_count` | number | Read-only — this user's total comp-file proposal submissions |
 | `comp_approved_count` | number | Read-only — how many of those were approved |
+
+These fields grant access **globally**. For a per-channel grant instead, use Admin: Channels below.
+
+Requires admin token (`is_administrator: true`).
+
+## Admin: Channels
+
+Manages the **comp** channels referenced throughout this doc (Files & Stream's `?channel=`, proposal/comp-proposal scoping, per-channel `memberships`) — not News channels, a separate system. Exactly one channel has `is_primary: true`; it can never be deactivated and its `is_active` can't be changed.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | /accounts/admin/channels/ | List all channels, including inactive ones (adds id/is_active/sort_order over the public /files/channels/ list) |
+| POST | /accounts/admin/channels/ | Create a channel and its disk folders |
+| PATCH | /accounts/admin/channels/{id}/ | Update name, description, sort_order, is_active |
+| DELETE | /accounts/admin/channels/{id}/ | Deactivate (not a hard delete — files aren't touched). Primary can't be deleted |
+| GET | /accounts/admin/channels/{id}/members/ | List the channel's per-user role memberships |
+| POST | /accounts/admin/channels/{id}/members/ | Create or update one user's editor/contributor/manager flags for this channel |
+
+```
+POST /accounts/admin/channels/
+
+{
+  "name": "alrdywrld",
+  "description": "optional",
+  "slug": "optional",
+  "root_dirname": "optional",
+  "sort_order": 0
+}
+```
+
+`slug` and the `comp_<slug>` disk root are generated from `name` when omitted. A new channel is never primary.
+
+```
+PATCH /accounts/admin/channels/{id}/
+
+{
+  "name": "optional",
+  "description": "optional",
+  "sort_order": "optional",
+  "is_active": true             // reactivate a previously-deactivated channel — no-op/rejected on the primary channel
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | number | Numeric id — used in the URL, not the slug |
+| `slug` | string | Stable identifier used as the ?channel= query value elsewhere |
+| `is_primary` | boolean | True on exactly one channel — the default when ?channel= is omitted |
+| `is_active` | boolean | False after DELETE — deactivated channels are hidden, not erased |
+
+Set a member's flags:
+
+```
+POST /accounts/admin/channels/{id}/members/
+
+{
+  "user_id": 42,
+  "editor_enabled": true,
+  "contributor_enabled": true,
+  "manager_enabled": false,
+  "auto_approve_proposals": false,
+  "auto_approve_comp_proposals": false
+}
+```
+
+Adding a member with every flag omitted/false still creates the membership row (visible in the channel's member list) with no access yet — flags are toggled afterward. On the **primary** channel specifically, setting these flags also mirrors the old global profile flags (`is_editor`, etc).
+
+Admins implicitly get every active channel with every role flag on in `memberships` (see Roles above) — everyone else only sees channels they were explicitly added to.
 
 Requires admin token (`is_administrator: true`).
 
@@ -466,7 +553,7 @@ Requires admin token (`is_administrator: true`).
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | /accounts/admin/proposals/ | List all proposals. Filter: ?status=pending\|approved\|rejected\|reversed |
+| GET | /accounts/admin/proposals/ | List all proposals. Filter: ?status=pending\|approved\|rejected\|reversed&channel= |
 | POST | /accounts/admin/proposals/{id}/review/ | Approve, reject, or revise-and-approve a proposal |
 | POST | /accounts/admin/proposals/{id}/reverse/ | Reverse a previously approved proposal |
 
@@ -476,9 +563,12 @@ POST /accounts/admin/proposals/{id}/review/
 {
   "action": "approve",          // "approve" | "reject" | "revise"
   "review_notes": "optional",
-  "revised_data": { }           // only for action: "revise" — overrides proposed_data
+  "revised_data": { },          // only for action: "revise" — overrides proposed_data
+  "channel": "optional — the proposal's channel slug"
 }
 ```
+
+Requires admin or manager token, and — on a channel-scoped deployment — the per-channel `is_manager`/`is_editor` membership flag for the proposal's own channel.
 
 ## Admin: Applications
 
@@ -500,9 +590,9 @@ Approving promotes the applicant to the role matching the application's `applica
 
 ## Comp File Proposals — Overview
 
-A second, separate proposal pipeline from song-data Edit Proposals above — this one is for changes to the **compilation's files themselves** (uploading a new file, replacing one, moving/renaming, or deleting), submitted by contributors and reviewed by admins. Everything under `/accounts/contributor/` requires `is_contributor`; everything under `/accounts/admin/comp-proposals/` and `/accounts/admin/comp-files/` requires `is_administrator`.
+A second, separate proposal pipeline from song-data Edit Proposals above — this one is for changes to the **compilation's files themselves** (uploading a new file, replacing one, moving/renaming, or deleting), submitted by contributors and reviewed by admins or managers. Everything under `/accounts/contributor/` requires `is_contributor` (globally or via a comp-channel membership); everything under `/accounts/admin/comp-proposals/` requires admin or manager (again, globally or per-channel); `/accounts/admin/comp-files/` requires `is_administrator`.
 
-Backend note: none of this works until the server ships these routes plus the underlying `listening_plays` profile field and file staging/archive storage — the client codes against this contract ahead of the backend landing it.
+Comp-channel scoped: list, create, review, and history calls only see that channel's proposals and files — pass `?channel=`/a `channel` field on every endpoint below, same as the Files & Stream page. Staging storage lives under `comp_staging/<slug>/proposals/` per channel (the primary channel keeps the older unprefixed `comp_staging/proposals/` path).
 
 ## Contributor: Comp File Proposals
 
@@ -526,6 +616,7 @@ FormData:
   destination_path  "Compilation/Unreleased/New Name.mp3" // only for "move"
   contributor_notes "optional"
   file              <binary>                              // only for "upload"/"replace"
+  channel           "optional — channel slug, defaults to the primary channel"
 ```
 
 `create_folder` takes only `file_path` (the new folder's path, with no extension) — no `file` and no `destination_path`. On approval the empty folder is created under `comp/`, ready to be filled with upload proposals.
@@ -537,6 +628,7 @@ Comp file proposal object shape:
   "id": 55,
   "contributor_username": "someuser",
   "contributor_id": 12,
+  "channel_slug": "compilation",
   "file_path": "Compilation/Unreleased/Song.mp3",
   "destination_path": null,
   "change_type": "replace",
@@ -559,7 +651,7 @@ Comp file proposal object shape:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | /accounts/admin/comp-proposals/ | List all comp-file proposals. Filter: ?status=pending\|approved\|rejected\|reversed |
+| GET | /accounts/admin/comp-proposals/ | List all comp-file proposals. Filter: ?status=pending\|approved\|rejected\|reversed&channel= |
 | POST | /accounts/admin/comp-proposals/{id}/review/ | Approve or reject a proposal |
 | POST | /accounts/admin/comp-proposals/{id}/reverse/ | Reverse a previously approved proposal |
 | GET | /accounts/admin/comp-proposals/{id}/staging/ | Download the staged file to inspect before approving |
@@ -569,9 +661,12 @@ POST /accounts/admin/comp-proposals/{id}/review/
 
 {
   "action": "approve",          // "approve" | "reject"
-  "review_notes": "optional"
+  "review_notes": "optional",
+  "channel": "optional — the proposal's channel slug"
 }
 ```
+
+`/reverse/` and `/staging/` also accept `?channel=`.
 
 Unlike song-data proposals, there is no `"revise"` action here — a comp-file change is either accepted as staged or rejected, since there's no meaningful way to hand-edit a binary file upload.
 

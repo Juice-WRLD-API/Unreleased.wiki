@@ -22,10 +22,14 @@ Base URL: `https://juicewrldapi.com/juicewrld`
 | GET | `/radio/random/` | Random playable song with full metadata |
 | GET | `/radio/live/` | Live 999 FM station state — now playing, votes, listeners |
 | GET | `/radio/stream.mp3` | Live radio MP3 stream (WebSocket `/ws/radio/` carries the same audio + metadata) |
+| GET | `/files/channels/` | List active comp channels (public) |
 | GET | `/files/browse/` | Browse the file system |
+| GET | `/files/list-all/` | Flat listing of every file in a comp channel |
 | GET | `/files/info/` | Metadata for a single file |
 | GET | `/files/cover-art/` | Cover art image for an audio file |
+| GET | `/files/thumbnail/` | Thumbnail image for a file |
 | GET | `/files/download/` | Stream/download audio — supports Range requests |
+| POST | `/files/zip-selection/` | Immediate ZIP stream of selected paths (not a background job) |
 | GET | `/versions/` | All song-version rows (bulk mode via `?all=true`) |
 | GET | `/versions/{song_id}/` | Version row for one song, if linked |
 | POST | `/versions/` | Link a song into a version group (editor+) |
@@ -57,6 +61,23 @@ Base URL: `https://juicewrldapi.com/juicewrld`
 | POST | `/accounts/admin/comp-proposals/{id}/reverse/` | Reverse an approved comp-file proposal (admin) |
 | GET | `/accounts/admin/comp-proposals/{id}/staging/` | Download the staged file for review (admin) |
 | GET | `/accounts/admin/comp-files/{filepath}/history/` | Revision history for a compilation file (admin) |
+| GET | `/accounts/admin/channels/` | List all comp channels, incl. inactive (admin) |
+| POST | `/accounts/admin/channels/` | Create a comp channel (admin) |
+| PATCH | `/accounts/admin/channels/{id}/` | Rename/describe/reactivate a comp channel (admin) |
+| DELETE | `/accounts/admin/channels/{id}/` | Deactivate a comp channel (admin) |
+| GET | `/accounts/admin/channels/{id}/members/` | List a comp channel's per-user role memberships (admin) |
+| POST | `/accounts/admin/channels/{id}/members/` | Set a user's editor/contributor/manager flags for a comp channel (admin) |
+| GET | `/news/` | Paginated news feed. Filter: `?channel=`, sort: `?ordering=` |
+| GET | `/news/{id}/` | Single news post |
+| POST | `/news/` | Create a news post (is_news or admin) |
+| PATCH | `/news/{id}/` | Edit a news post — own post only unless admin (is_news or admin) |
+| DELETE | `/news/{id}/` | Delete a news post — own post only unless admin (is_news or admin) |
+| GET | `/news/channels/` | List news channels |
+| POST | `/news/channels/` | Create a news channel (admin) |
+| PATCH | `/news/channels/{slug}/` | Rename/describe a news channel (admin) |
+| DELETE | `/news/channels/{slug}/` | Delete a news channel — only if empty (admin) |
+| POST | `/news/uploads/` | Upload a post attachment — multipart, ≤25MB (is_news or admin) |
+| GET | `/news/attachments/{id}/stream/` | Stream/download a hosted attachment |
 | GET | `/library/favorites/` | List personal favorites (any logged-in user) |
 | POST | `/library/favorites/` | Add a favorite |
 | DELETE | `/library/favorites/{song_id}/` | Remove a favorite |

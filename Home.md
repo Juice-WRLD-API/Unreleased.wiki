@@ -11,4 +11,5 @@ This wiki mirrors the in-app API Docs page tab for tab.
 - [[Playlists|Playlists]]
 - [[999 FM|999-FM]]
 - [[Auth & Accounts|Auth-and-Accounts]]
+- [[News|News]]
 - [[Code Patterns|Code-Patterns]]
