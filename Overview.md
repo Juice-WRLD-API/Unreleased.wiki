@@ -10,17 +10,47 @@ Base URL: `https://juicewrldapi.com/juicewrld`
 
 [Open live API docs](https://juicewrldapi.com/api-docs)
 
+## Index & Health Check
+
+**GET** `/`
+
+API index. Absolute URIs to the major collections, useful as a quick sanity check or a starting point for API explorers.
+
+```json
+{
+  "artists": "https://…/juicewrld/artists/",
+  "albums": "https://…/juicewrld/albums/",
+  "songs": "https://…/juicewrld/songs/",
+  "versions": "https://…/juicewrld/versions/",
+  "eras": "https://…/juicewrld/eras/",
+  "stats": "https://…/juicewrld/stats/",
+  "categories": "https://…/juicewrld/categories/"
+}
+```
+
+**GET** `/health/`
+
+Liveness check. `{ "status": "ok" }`, nothing else.
+
 ## Endpoint Overview
 
 | Method | Path | Description |
 | --- | --- | --- |
+| GET | `/` | API index with links to the major collections |
+| GET | `/health/` | Health check |
+| GET | `/artists/` | List artists |
+| GET | `/artists/{id}/` | Single artist by ID |
+| GET | `/albums/` | List albums |
+| GET | `/albums/{id}/` | Single album by ID |
 | GET | `/songs/` | List, filter, search and paginate songs |
 | GET | `/songs/{id}/` | Single song by internal ID |
 | GET | `/categories/` | Available category values with labels |
 | GET | `/eras/` | All eras — paginated (34 total, 20 per page) |
+| GET | `/eras/{id}/` | Single era by ID |
 | GET | `/stats/` | Database-wide counts by category and era |
 | GET | `/radio/random/` | Random playable song with full metadata |
 | GET | `/radio/live/` | Live 999 FM station state — now playing, votes, listeners |
+| GET | `/radio/library/` | Track list backing the live station, grouped by era |
 | GET | `/radio/stream.mp3` | Live radio MP3 stream (WebSocket `/ws/radio/` carries the same audio + metadata) |
 | GET | `/files/channels/` | List active comp channels (public) |
 | GET | `/files/browse/` | Browse the file system |
@@ -29,18 +59,32 @@ Base URL: `https://juicewrldapi.com/juicewrld`
 | GET | `/files/cover-art/` | Cover art image for an audio file |
 | GET | `/files/thumbnail/` | Thumbnail image for a file |
 | GET | `/files/download/` | Stream/download audio — supports Range requests |
+| GET | `/files/download-compressed/` | Transcoded MP3 stream at a chosen bitrate |
+| GET | `/files/image-thumbnail/` | Resized JPEG thumbnail for an image file |
 | POST | `/files/zip-selection/` | Immediate ZIP stream of selected paths (not a background job) |
+| GET | `/zip-jobs/{filename}` | Download the finished ZIP from a background job |
 | GET | `/versions/` | All song-version rows (bulk mode via `?all=true`) |
-| GET | `/versions/{song_id}/` | Version row for one song, if linked |
+| GET | `/versions/{song_id}/` | Version rows for one song, if linked |
+| GET | `/versions/{song_id}/{id}/` | A single version row by its own ID |
 | POST | `/versions/` | Link a song into a version group (editor+) |
 | PATCH | `/versions/{song_id}/` | Update a song's version label/title/group (editor+) |
 | POST | `/playlists/share/` | Create a public shared playlist link |
 | GET | `/playlists/shared/{share_id}/` | Fetch a shared playlist by ID |
 | POST | `/plays/` | Record a play event (no auth required) |
+| GET | `/plays/stats/` | Site-wide play stats: top songs, albums, eras, recent plays |
+| GET | `/heardle/leaderboard/` | Heardle leaderboards: streak, today, versus |
+| GET | `/heardle/clip/` | Signed Heardle audio clip (HMAC round token, not a user token) |
+| GET | `/feeds/tracker.rss` | RSS feed of approved song edits |
+| GET | `/feeds/comp.rss` | RSS feed of comp file commits |
+| GET | `/feeds/tracker.json` | JSON feed of approved song edits |
+| GET | `/feeds/comp.json` | JSON feed of comp file commits |
+| GET | `/cover/{name}` | Static cover art image by filename |
+| GET | `/media/{path}` | Static media file (news covers, attachments, etc.) |
 | GET | `/accounts/account/me/` | Current user info (public-facing), incl. per-song preferences + playlist folders |
 | PATCH | `/accounts/account/me/` | Update user_preferences (custom titles, covers, default version, playcounts) and/or playlist_folders |
 | GET | `/accounts/me/` | Current user with role — editor/admin dashboards |
 | POST | `/feedback/` | Submit API feedback (no auth) |
+| GET | `/feedback/` | List submitted feedback (requires auth) |
 | POST | `/reports/` | Report wrong info on a song (no auth) |
 | GET | `/reports/` | List song reports (editor+) |
 | PATCH | `/reports/{id}/` | Review a song report (editor+) |

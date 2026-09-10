@@ -64,6 +64,18 @@ The original is often a 600×600 PNG around 1 MB. `small=true` serves the same i
 GET /files/cover-art/?path=Compilation/…/Lucid Dreams.mp3&small=true
 ```
 
+`GET /files/art/` is an alias for this same endpoint, same params, same response.
+
+## GET /files/image-thumbnail/ — Resized Image Thumbnail
+
+| Param | Required | Description |
+| --- | --- | --- |
+| `path` | Yes | Image file path relative to compilation root |
+| `size` | No | Target size in px, 32-1024 (default 256) |
+| `channel` | No | Comp channel slug — defaults to the primary channel |
+
+Returns a resized JPEG. An SVG source passes through unresized.
+
 ## GET /files/download/ — Audio Stream
 
 The primary audio streaming endpoint. Supports HTTP Range requests — the browser `<audio>` element handles seeking automatically when you set `src`.
@@ -101,6 +113,18 @@ fetch(
 
 Responses: `200 OK` full file · `206 Partial Content` range
 
+## GET /files/download-compressed/ — Compressed Audio
+
+On-the-fly transcode to a lower bitrate MP3, for bandwidth-constrained playback.
+
+| Param | Required | Description |
+| --- | --- | --- |
+| `path` | Yes | File path relative to compilation root |
+| `bitrate` | No | Target bitrate, e.g. "160k" (default) |
+| `channel` | No | Comp channel slug — defaults to the primary channel |
+
+Response is always served as an attachment, not inline.
+
 ## ZIP Operations
 
 **POST** `/start-zip-job/`
@@ -115,7 +139,7 @@ Start a background ZIP job. Returns a `job_id` for polling.
 
 **GET** `/zip-job-status/{job_id}/`
 
-Poll ZIP job progress.
+Poll ZIP job progress. Once `status` is `"done"`, the response carries a `download_url` pointing at `GET /zip-jobs/{filename}`, which streams the finished archive (supports Range) and deletes it from disk once fully downloaded.
 
 **POST** `/cancel-zip-job/{job_id}/`
 

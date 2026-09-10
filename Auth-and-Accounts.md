@@ -46,6 +46,30 @@ POST /accounts/auth/discord/exchange/
 
 Store the token and attach it as `Authorization: Token <token>` on subsequent requests.
 
+`GET /accounts/discord/login/` and `POST /accounts/discord/callback/` are an older, fixed-redirect variant of the same flow — no `redirect_uri` param on the URL step, same response shapes otherwise. Prefer the two-step flow above for a new integration.
+
+## Access Code Login
+
+A simple shared-password gate, unrelated to Discord OAuth or the token/role system. Used to lock an otherwise-public deployment behind one access code.
+
+```
+POST /juicewrld/auth/login/
+
+{ "password": "required" }
+```
+
+200:
+
+```json
+{ "success": true, "message": "Authentication successful" }
+```
+
+401:
+
+```json
+{ "success": false, "message": "Invalid access code" }
+```
+
 ## Logout
 
 ```
@@ -215,8 +239,8 @@ Capped at **10,000 events** — send the whole array, debounced the same way as 
 
 | Access Level | Endpoints |
 | --- | --- |
-| No login | Songs, eras, categories, files, radio, stats, shared playlists, play tracking, feedback, report submission |
-| Any logged-in user | /account/me/ (incl. PATCH), /application/, /library/* |
+| No login | Songs, eras, categories, files, radio, stats, shared playlists, play tracking, feedback submission, report submission |
+| Any logged-in user | /account/me/ (incl. PATCH), /application/, /library/*, GET /feedback/ |
 | Editor or admin | /me/, /editor/proposals/, /editor/leaderboard/, /badges/, /reports/ (read + review) |
 | Contributor | /contributor/proposals/ (comp-file proposals — read/write your own) |
 | Manager or admin | /admin/proposals/, /admin/comp-proposals/ (review queues only — not /admin/users/ or /admin/applications/) |
@@ -225,6 +249,8 @@ Capped at **10,000 events** — send the whole array, debounced the same way as 
 | Beta code (X-Beta-Code) | /beta/versions, /beta/download — independent of the token/role system |
 
 A 403 response means insufficient role — message text is typically `"Editor access required."` or `"Administrator access required."`.
+
+Play tracking, feedback submission, song reports, and beta app access live on the [[Feedback & Reports|Feedback-and-Reports]] page.
 
 ## Edit Proposals (Editor+)
 
@@ -351,103 +377,6 @@ Ranked by approved proposal count. No auth required to view.
     ]
   }
 ]
-```
-
-## Play Tracking
-
-Record a listen event — no auth required. Call when a track starts (or after e.g. 30 s).
-
-```
-POST /juicewrld/plays/
-```
-
-## Feedback
-
-**POST** `/juicewrld/feedback/`
-
-General API/app feedback. No auth required. Forwards to a webhook + the mod server.
-
-```json
-{
-  "message": "required",
-  "contact": "optional"
-}
-```
-
-Throttled at `10/min`.
-
-## Song Reports
-
-Public-facing way to flag wrong/missing info on a specific song. Submissions go to the DB and are forwarded to the mod server via webhook; editors triage them from the queue.
-
-| Method | Path | Access | Description |
-| --- | --- | --- | --- |
-| POST | /juicewrld/reports/ | No auth | Submit a report |
-| GET | /juicewrld/reports/ | Editor+ | List reports — filter: ?status=pending\|resolved |
-| PATCH | /juicewrld/reports/{id}/ | Editor+ | Set status/review_notes (records reviewer + time) |
-
-Create:
-
-```
-POST /juicewrld/reports/
-
-{
-  "song_id": 94086,     // or "public_id": 163 — one of the two, not both
-  "message": "required — what's wrong",
-  "contact": "optional"
-}
-```
-
-Throttled at `10/min`.
-
-Report row (from the editor list):
-
-```json
-{
-  "id": 31,
-  "song": 94086,
-  "song_name": "Maze",
-  "message": "Issues: Wrong era\n\nSong: Maze\n\n— Unreleased v1.18.0",
-  "contact": "someuser",
-  "status": "pending",
-  "review_notes": "",
-  "reviewer_username": null,
-  "created_at": "...",
-  "reviewed_at": null
-}
-```
-
-Read the list defensively: it may come back as a bare array **or** a DRF `{ results: [...] }` envelope, and the song id has been seen under `song`, `song_id`, and `public_id` depending on the serializer. Only `status`, `review_notes`, and the reviewer/timestamp fields are guaranteed.
-
-There's no structured category/issue field on submit — clients fold those into the `message` text, which is why the messages above look pre-formatted.
-
-Review:
-
-```
-PATCH /juicewrld/reports/{id}/
-Authorization: Token <token>
-
-{
-  "status": "resolved",     // "pending" | "resolved"
-  "review_notes": "optional"
-}
-```
-
-The server records the reviewer and review time itself — don't send those. Note there is no idempotency key on submit, so a client retrying a queued report can double-post.
-
-## Beta App (installer gating)
-
-Gates access to in-development desktop builds behind a beta code, separate from the public token/role system above — auth here is the `X-Beta-Code` header, not `Authorization: Token`.
-
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| GET | /beta/unlock?code=X | None | Check a code — returns `{ "valid": true|false }` |
-| GET | /beta/versions | X-Beta-Code | List active beta builds (401 if the code is invalid) |
-| GET | /beta/download?version=X | X-Beta-Code | Stream the installer for that build (401/404) |
-
-```
-GET /beta/versions
-X-Beta-Code: YOUR_CODE
 ```
 
 ## Admin: User Lookup

@@ -37,6 +37,8 @@ The one filtered read the API supports server-side. Returns the paginated envelo
 }
 ```
 
+`GET /versions/{song_id}/{id}/` fetches a single version row directly by its own `id`, unpaginated, instead of the song-filtered list above.
+
 ## GET /versions/ — All Rows
 
 The list endpoint does **not** apply query params (`group_id`, `search`, `title`) server-side — any filtering by group or title has to happen client-side. Pass `?all=true` to get every row in one response instead of paging through it (same bulk-mode convention `/songs/` supports).

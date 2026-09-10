@@ -80,6 +80,54 @@ Paginated — same envelope as /songs/. 34 eras total. Era names use short abbre
 
 Pass `name` as the `era` filter param on /songs/ — e.g. `era=GB%26GR`.
 
+`GET /eras/{id}/` returns a single era object with the same fields.
+
+## Artists
+
+A separate, lighter object from `credited_artists` on the song shape: a proper Artist record with an id and bio.
+
+**GET** `/artists/`
+
+Returns a plain array of Artist objects, no pagination envelope.
+
+```json
+[
+  { "id": 1, "name": "Juice WRLD", "bio": "..." }
+]
+```
+
+**GET** `/artists/{id}/`
+
+Single Artist object by `id`.
+
+## Albums
+
+Album metadata, distinct from the `album` string on the song shape. Each album links back to its Artist.
+
+**GET** `/albums/`
+
+Returns a plain array of Album objects, no pagination envelope.
+
+```json
+[
+  {
+    "id": 1,
+    "title": "Goodbye & Good Riddance",
+    "type": "album",
+    "artist": { "id": 1, "name": "Juice WRLD", "bio": "..." },
+    "release_date": "2018-05-23",
+    "description": "...",
+    "play_count": 0
+  }
+]
+```
+
+`artist_id` can also show up on write payloads; the read shape nests the full `artist` object instead.
+
+**GET** `/albums/{id}/`
+
+Single Album object by `id`.
+
 ## GET /stats/
 
 ```json
