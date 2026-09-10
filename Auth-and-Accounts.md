@@ -590,9 +590,11 @@ Approving promotes the applicant to the role matching the application's `applica
 
 ## Comp File Proposals — Overview
 
-A second, separate proposal pipeline from song-data Edit Proposals above — this one is for changes to the **compilation's files themselves** (uploading a new file, replacing one, moving/renaming, or deleting), submitted by contributors and reviewed by admins or managers. Everything under `/accounts/contributor/` requires `is_contributor` (globally or via a comp-channel membership); everything under `/accounts/admin/comp-proposals/` requires admin or manager (again, globally or per-channel); `/accounts/admin/comp-files/` requires `is_administrator`.
+A second, separate proposal pipeline from song-data Edit Proposals above — this one is for changes to the **compilation's files themselves** (uploading a new file, replacing one, moving/renaming a file or a whole folder, or deleting a file or folder), submitted by contributors and reviewed by admins or managers. Everything under `/accounts/contributor/` requires `is_contributor` (globally or via a comp-channel membership); everything under `/accounts/admin/comp-proposals/` requires admin or manager (again, globally or per-channel); `/accounts/admin/comp-files/` requires `is_administrator`.
 
 Comp-channel scoped: list, create, review, and history calls only see that channel's proposals and files — pass `?channel=`/a `channel` field on every endpoint below, same as the Files & Stream page. Staging storage lives under `comp_staging/<slug>/proposals/` per channel (the primary channel keeps the older unprefixed `comp_staging/proposals/` path).
+
+**Tracker path sync (server-side, automatic):** when a comp file's path changes, the API updates matching `Song.path` values without a separate call. A single-file `move` (renames count) updates that one `Song.path`; `rename_folder`/`move_folder` updates every affected file's `Song.path` by swapping the folder prefix. `delete`/`delete_folder` leave `Song.path` untouched since the files are archived, not destroyed — refetch song data after a folder move/rename is approved to pick up the already-updated paths.
 
 ## Contributor: Comp File Proposals
 
@@ -612,14 +614,62 @@ Content-Type: multipart/form-data; boundary=... (set automatically — do not se
 
 FormData:
   change_type       "upload" | "replace" | "move" | "delete" | "create_folder"
-  file_path         "Compilation/Unreleased/Song.mp3"     // target path; a folder path for "create_folder"
-  destination_path  "Compilation/Unreleased/New Name.mp3" // only for "move"
+                    | "rename_folder" | "move_folder" | "delete_folder"
+  file_path         "Compilation/Unreleased/Song.mp3"     // target path; a folder path for the folder change types
+  destination_path  "Compilation/Unreleased/New Name.mp3" // "move", "rename_folder", "move_folder" only
   contributor_notes "optional"
   file              <binary>                              // only for "upload"/"replace"
   channel           "optional — channel slug, defaults to the primary channel"
 ```
 
 `create_folder` takes only `file_path` (the new folder's path, with no extension) — no `file` and no `destination_path`. On approval the empty folder is created under `comp/`, ready to be filled with upload proposals.
+
+### Folder change types
+
+No file is attached for any of the three — sending `file` on a folder proposal is rejected with a `file` field error. `file_path`/`destination_path` are comp-root-relative folder paths, forward slashes, no leading slash.
+
+| change_type | Use when | destination_path |
+| --- | --- | --- |
+| `rename_folder` | Only the final folder segment changes; parent stays the same | Required — must share the same parent as `file_path` |
+| `move_folder` | The folder moves under a different parent directory | Required — must have a different parent than `file_path` |
+| `delete_folder` | Archive and remove every active file in the folder, then remove it | Omit — not accepted |
+
+Both rename and move require the source folder to exist and contain at least one active indexed file, and the destination to not already exist. Using the wrong one of the two for a same-vs-different-parent change is a 400: `destination_path`: "Rename must keep the folder in the same parent directory." or "Move must place the folder under a different parent directory."
+
+**Auto-approve (trusted contributors, i.e. `auto_approve_comp_proposals`):** `rename_folder` and `move_folder` get instant approval like `upload`/`replace`/`move`/`create_folder`. `delete` and `delete_folder` are **never** auto-approved — both always go to manual review regardless of trust status. See Admin: Comp File Proposal Review below for the extra approval gates on `delete_folder` specifically.
+
+Folder proposal object shape (`rename_folder`):
+
+```json
+{
+  "id": 42,
+  "contributor_username": "someone",
+  "contributor_id": 7,
+  "channel_slug": "comp",
+  "file_path": "Era Name/Old Folder",
+  "destination_path": "Era Name/New Folder",
+  "change_type": "rename_folder",
+  "staging_filename": "",
+  "original_snapshot": {
+    "folder": "Era Name/Old Folder",
+    "files": [
+      "Era Name/Old Folder/song1.mp3",
+      "Era Name/Old Folder/song2.mp3"
+    ]
+  },
+  "contributor_notes": "Fixing typo in folder name",
+  "status": "pending",
+  "reviewer_username": null,
+  "review_notes": "",
+  "applied_commit_id": "",
+  "edit_count": 0,
+  "last_edited_at": null,
+  "created_at": "...",
+  "reviewed_at": null
+}
+```
+
+For all three folder change types, `staging_filename` is always empty (no upload involved), and `original_snapshot` on `move_folder`/`delete_folder` lists every active file the change will affect as `{ folder, files: [...] }`, useful for showing an "affected files" list on a pending proposal.
 
 Comp file proposal object shape:
 
@@ -671,6 +721,17 @@ POST /accounts/admin/comp-proposals/{id}/review/
 Unlike song-data proposals, there is no `"revise"` action here — a comp-file change is either accepted as staged or rejected, since there's no meaningful way to hand-edit a binary file upload.
 
 `/staging/` streams the actual staged file (not JSON) — treat it as a download/preview link, the same way `/files/download/` is used for library audio.
+
+**`delete_folder` — stricter approval rules:** on top of the normal review endpoint above, a `delete_folder` proposal is (1) never auto-approved, always sitting `pending` until a human reviews it, (2) only approvable by a full `is_administrator` (or superuser) — a channel manager alone gets a 403, and (3) not self-approvable — the approver must be a different administrator than whoever proposed the deletion, even if the proposer is also an admin.
+
+| Status | detail |
+| --- | --- |
+| 403 | Folder deletions require administrator approval. |
+| 403 | Folder deletions must be approved by a different administrator. |
+
+Frontend should hide/disable the approve button for non-administrators on `delete_folder` proposals, show a notice that it needs a second administrator, and if the current user is the proposer, make clear they can't self-approve even as an admin.
+
+Reversal works the same way as other comp proposals (`/reverse/`): `rename_folder`/`move_folder` move the folder back and restore all file paths and `Song.path` values; `delete_folder` restores the archived files to their original paths, recreates the folder, and reactivates their `CompFile` rows.
 
 ## Admin: Comp File History
 
